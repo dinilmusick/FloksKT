@@ -96,22 +96,29 @@ data class AppUpdateBannerModel(
             mandatory: Boolean = false,
             ctaLabel: String = "Update Now"
         ): GutResult<AppUpdateBannerModel> {
-            val currentRes = Semver.parse(currentVersion)
-            if (currentRes is GutResult.Err) return currentRes
-            val latestRes = Semver.parse(latestVersion)
-            if (latestRes is GutResult.Err) return latestRes
-            val urlRes = UrlValidator.validateHttps(downloadUrl)
-            if (urlRes is GutResult.Err) return urlRes
-            val ctaRes = GutStrings.requireNonBlank(ctaLabel, "ctaLabel")
-            if (ctaRes is GutResult.Err) return ctaRes
+            val current = when (val res = Semver.parse(currentVersion)) {
+                is GutResult.Err -> return res
+                is GutResult.Ok -> res.value
+            }
+            val latest = when (val res = Semver.parse(latestVersion)) {
+                is GutResult.Err -> return res
+                is GutResult.Ok -> res.value
+            }
+            val safeUrl = when (val res = UrlValidator.validateHttps(downloadUrl)) {
+                is GutResult.Err -> return res
+                is GutResult.Ok -> res.value
+            }
+            if (GutStrings.isBlankOrEmpty(ctaLabel)) {
+                return GutResult.Err(GutError("EMPTY_CTA_LABEL", "ctaLabel must not be blank"))
+            }
 
             return GutResult.Ok(
                 AppUpdateBannerModel(
-                    currentVersion = (currentRes as GutResult.Ok).value.toString(),
-                    latestVersion = (latestRes as GutResult.Ok).value.toString(),
-                    downloadUrl = (urlRes as GutResult.Ok).value,
+                    currentVersion = current.toString(),
+                    latestVersion = latest.toString(),
+                    downloadUrl = safeUrl,
                     mandatory = mandatory,
-                    ctaLabel = (ctaRes as GutResult.Ok).value
+                    ctaLabel = ctaLabel.trim()
                 )
             )
         }
