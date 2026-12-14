@@ -1,5 +1,16 @@
 package com.dinilmusick.ultrstarmada.floks
 
+import com.dinilmusick.ultrstarmada.frnl.ComponentState
+import com.dinilmusick.ultrstarmada.frnl.FrnlScope
+import com.dinilmusick.ultrstarmada.frnl.FrnlThemeTokens
+import com.dinilmusick.ultrstarmada.gut.GutError
+import com.dinilmusick.ultrstarmada.gut.GutResult
+import com.dinilmusick.ultrstarmada.gut.GutStrings
+import com.dinilmusick.ultrstarmada.gut.Semver
+import com.dinilmusick.ultrstarmada.gut.UrlValidator
+import com.dinilmusick.ultrstarmada.krnl.TelemetryController
+import com.dinilmusick.ultrstarmada.krnl.TelemetryLevel
+
 enum class FloksStatusTone {
     NEUTRAL,
     INFO,
@@ -60,6 +71,14 @@ object RichMessageSanitizer {
 
     fun toSafeHtmlBlock(rawHtml: String): RichMessageBlock.Html =
         RichMessageBlock.Html(sanitizeHtml(rawHtml))
+
+    fun toSafeHtmlBlockResult(rawHtml: String): GutResult<RichMessageBlock.Html> {
+        val cleaned = sanitizeHtml(rawHtml)
+        if (GutStrings.isBlankOrEmpty(cleaned)) {
+            return GutResult.Err(GutError("EMPTY_HTML", "Sanitized HTML content is empty"))
+        }
+        return GutResult.Ok(RichMessageBlock.Html(cleaned))
+    }
 }
 
 data class AppUpdateBannerModel(
@@ -68,4 +87,83 @@ data class AppUpdateBannerModel(
     val downloadUrl: String,
     val mandatory: Boolean,
     val ctaLabel: String = "Update Now"
+) {
+    companion object {
+        fun fromRelease(
+            currentVersion: String,
+            latestVersion: String,
+            downloadUrl: String,
+            mandatory: Boolean = false,
+            ctaLabel: String = "Update Now"
+        ): GutResult<AppUpdateBannerModel> {
+            val currentRes = Semver.parse(currentVersion)
+            if (currentRes is GutResult.Err) return currentRes
+            val latestRes = Semver.parse(latestVersion)
+            if (latestRes is GutResult.Err) return latestRes
+            val urlRes = UrlValidator.validateHttps(downloadUrl)
+            if (urlRes is GutResult.Err) return urlRes
+            val ctaRes = GutStrings.requireNonBlank(ctaLabel, "ctaLabel")
+            if (ctaRes is GutResult.Err) return ctaRes
+
+            return GutResult.Ok(
+                AppUpdateBannerModel(
+                    currentVersion = (currentRes as GutResult.Ok).value.toString(),
+                    latestVersion = (latestRes as GutResult.Ok).value.toString(),
+                    downloadUrl = (urlRes as GutResult.Ok).value,
+                    mandatory = mandatory,
+                    ctaLabel = (ctaRes as GutResult.Ok).value
+                )
+            )
+        }
+    }
+}
+
+data class FloksSurfaceModel(
+    val scope: FrnlScope,
+    val statusBadge: FloksStatusBadgeModel,
+    val authGate: LuthAuthGateModel,
+    val updateBannerState: ComponentState<AppUpdateBannerModel> = ComponentState.Idle
 )
+
+class FloksUiCoordinator(
+    private val telemetry: TelemetryController? = null
+) {
+    fun buildSurface(
+        scopeId: String,
+        tokens: FrnlThemeTokens = FrnlThemeTokens.DefaultDark,
+        statusBadge: FloksStatusBadgeModel,
+        authGate: LuthAuthGateModel,
+        updateBannerState: ComponentState<AppUpdateBannerModel> = ComponentState.Idle
+    ): GutResult<FloksSurfaceModel> {
+        if (GutStrings.isBlankOrEmpty(scopeId)) {
+            return GutResult.Err(GutError("INVALID_SCOPE_ID", "Surface scope ID must not be blank"))
+        }
+        val surface = FloksSurfaceModel(
+            scope = FrnlScope(id = scopeId, tokens = tokens),
+            statusBadge = statusBadge,
+            authGate = authGate,
+            updateBannerState = updateBannerState
+        )
+        telemetry?.record(
+            event = "floks.surface.rendered",
+            requiredLevel = TelemetryLevel.STANDARD,
+            attributes = mapOf(
+                "scopeId" to scopeId,
+                "authenticated" to authGate.isAuthenticated.toString()
+            )
+        )
+        return GutResult.Ok(surface)
+    }
+
+    fun recordButtonAction(button: FloksButtonModel) {
+        if (!button.enabled) return
+        telemetry?.record(
+            event = "floks.button.clicked",
+            requiredLevel = TelemetryLevel.STANDARD,
+            attributes = mapOf(
+                "buttonId" to button.id,
+                "variant" to button.variant.name.lowercase()
+            )
+        )
+    }
+}
