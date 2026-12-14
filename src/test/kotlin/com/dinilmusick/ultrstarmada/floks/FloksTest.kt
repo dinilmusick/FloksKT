@@ -51,7 +51,7 @@ class FloksTest {
 
     @Test
     fun `FloksUiCoordinator builds Frnl surface and records Krnl telemetry`() {
-        val telemetry = TelemetryController(level = TelemetryLevel.STANDARD)
+        val telemetry = TelemetryController(initialLevel = TelemetryLevel.STANDARD)
         val coordinator = FloksUiCoordinator(telemetry)
         val badge = FloksStatusBadgeModel("Connected", FloksStatusTone.INFO)
         val gate = LuthAuthGateModel("Account", "Signed in", isAuthenticated = true, accountLabel = "dinil")
@@ -66,6 +66,6 @@ class FloksTest {
         )
         assertTrue(res is GutResult.Ok)
         coordinator.recordButtonAction(FloksButtonModel("upgrade", "Upgrade"))
-        assertEquals(2, telemetry.events().size)
+        assertEquals(2, telemetry.records().size)
     }
 }
